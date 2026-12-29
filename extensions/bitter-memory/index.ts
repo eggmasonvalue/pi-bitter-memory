@@ -1,5 +1,11 @@
 import * as path from "node:path";
-import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+	DEFAULT_MAX_BYTES,
+	DEFAULT_MAX_LINES,
+	getAgentDir,
+	truncateHead,
+	type ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { attachArchiveScent, buildRecentSessionsSection } from "./scent.ts";
 import { grepSessions, listSessions, readSession } from "./store.ts";
@@ -32,7 +38,7 @@ const ListParams = Type.Object({
 	cwd: Type.Optional(Type.String({ description: "Project working directory to list sessions for. Defaults to the current cwd." })),
 	allProjects: Type.Optional(Type.Boolean({ description: "List sessions across all projects instead of only cwd. Default: false." })),
 	includeSubagents: Type.Optional(Type.Boolean({ description: "Include child sessions under sessions/subagent/. Default: false." })),
-	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "Max sessions to return, newest first. Default: 20." })),
+	limit: Type.Optional(Type.Integer({ minimum: 0, description: "Max sessions to return, newest first (0 = uncapped). Default: 20." })),
 });
 
 const ListOutput = Type.Object({
@@ -70,8 +76,8 @@ const GrepParams = Type.Object({
 	branchOnly: Type.Optional(Type.Boolean({ description: "Restrict matches to each session's active branch. Default: false (includes abandoned /tree branches)." })),
 	caseSensitive: Type.Optional(Type.Boolean({ description: "Case-sensitive matching. Default: false." })),
 	fixedStrings: Type.Optional(Type.Boolean({ description: "Treat pattern as a literal substring instead of a regex. Default: false." })),
-	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "Max matches to return. Default: 30." })),
-	snippetChars: Type.Optional(Type.Integer({ minimum: 40, maximum: 4000, description: "Snippet length centered on the match. Default: 300." })),
+	limit: Type.Optional(Type.Integer({ minimum: 0, description: "Max matches to return (0 = uncapped). Default: 30." })),
+	snippetChars: Type.Optional(Type.Integer({ minimum: 0, description: "Snippet length centered on the match (0 = uncapped). Default: 300." })),
 });
 
 const GrepOutput = Type.Object({
@@ -96,11 +102,11 @@ const GrepOutput = Type.Object({
 const ReadParams = Type.Object({
 	path: Type.Optional(Type.String({ description: "Exact .jsonl session path, or 'current' for the active session. Default: 'current'." })),
 	entryId: Type.Optional(Type.String({ description: "Center the slice around this entry ID (walks the branch containing it, including abandoned /tree branches)." })),
-	before: Type.Optional(Type.Integer({ minimum: 0, maximum: 100, description: "Readable entries before entryId. Default: 3." })),
-	after: Type.Optional(Type.Integer({ minimum: 0, maximum: 100, description: "Readable entries after entryId. Default: 5." })),
+	before: Type.Optional(Type.Integer({ minimum: 0, description: "Readable entries before entryId. Default: 3." })),
+	after: Type.Optional(Type.Integer({ minimum: 0, description: "Readable entries after entryId. Default: 5." })),
 	fromSeq: Type.Optional(Type.Integer({ minimum: 1, description: "Start 1-based JSONL line number when slicing by range." })),
 	toSeq: Type.Optional(Type.Integer({ minimum: 1, description: "End 1-based JSONL line number (inclusive) when slicing by range." })),
-	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "Max readable entries to return for range or tail reads. Default: 30." })),
+	limit: Type.Optional(Type.Integer({ minimum: 0, description: "Max readable entries to return for open-ended or tail reads (0 = uncapped; omitted with toSeq returns the full range). Default: 30." })),
 	branchOnly: Type.Optional(Type.Boolean({ description: "Follow tree ancestry (active branch, or entryId's branch) instead of raw file order. Default: true." })),
 	includeTools: Type.Optional(Type.Boolean({ description: "Include raw toolResult text instead of one-line summaries. Default: false." })),
 	includeThinking: Type.Optional(Type.Boolean({ description: "Include assistant thinking blocks. Default: false." })),
@@ -183,6 +189,13 @@ function formatReadText(result: ReturnType<typeof readSession>): string {
 		return `[seq=${e.seq}${id} ${tag}] ${e.text}${calls}`;
 	});
 	return `${head}\n\n${rows.join("\n\n")}`;
+}
+
+/** Cap direct-call text fallback at Pi's standard limits while keeping structuredContent uncapped for codemode. */
+function capDirectText(text: string): string {
+	const capped = truncateHead(text, { maxBytes: DEFAULT_MAX_BYTES, maxLines: DEFAULT_MAX_LINES });
+	if (!capped.truncated) return text;
+	return `${capped.content}\n\n[Output truncated: ${capped.outputLines} of ${capped.totalLines} lines, ${capped.outputBytes} of ${capped.totalBytes} bytes.]`;
 }
 
 // ── Extension Entry ──────────────────────────────────────────────────────────────────────────────
@@ -269,7 +282,7 @@ export default function bitterMemoryExtension(pi: ExtensionAPI) {
 				limit: params.limit,
 			});
 			return {
-				content: [{ type: "text", text: formatListText(result) }],
+				content: [{ type: "text", text: capDirectText(formatListText(result)) }],
 				structuredContent: result,
 				details: result,
 			};
@@ -304,7 +317,7 @@ export default function bitterMemoryExtension(pi: ExtensionAPI) {
 				snippetChars: params.snippetChars,
 			});
 			return {
-				content: [{ type: "text", text: formatGrepText(result) }],
+				content: [{ type: "text", text: capDirectText(formatGrepText(result)) }],
 				structuredContent: result,
 				details: result,
 			};
@@ -337,7 +350,7 @@ export default function bitterMemoryExtension(pi: ExtensionAPI) {
 				maxTextChars: params.maxTextChars,
 			});
 			return {
-				content: [{ type: "text", text: formatReadText(result) }],
+				content: [{ type: "text", text: capDirectText(formatReadText(result)) }],
 				structuredContent: result,
 				details: result,
 			};

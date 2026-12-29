@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
+import { Value } from "typebox/value";
 import { attachArchiveScent, buildRecentSessionsSection } from "../extensions/bitter-memory/scent.ts";
 import {
 	encodeSessionDir,
@@ -85,6 +86,12 @@ test("registers three deferred read-only tools in the sessions namespace and a c
 		assert.ok(tool.outputSchema);
 	}
 	assert.match(tools[0].namespace.instructions, /JSONL/i);
+	// No hidden schema maximums that break codemode scripts
+	assert.equal(Value.Check(tools[0].parameters, { limit: 500 }), true);
+	assert.equal(Value.Check(tools[1].parameters, { pattern: "foo", limit: 500, snippetChars: 8000 }), true);
+	assert.equal(Value.Check(tools[1].parameters, { pattern: "foo", snippetChars: 0 }), true);
+	assert.equal(Value.Check(tools[2].parameters, { path: "current", limit: 300, before: 150, after: 150 }), true);
+	assert.equal(Value.Check(tools[2].parameters, { path: "current", limit: 0 }), true);
 });
 
 test("lists project sessions by cwd, skips subagent/ by default, and opts in cleanly", (t) => {
@@ -164,15 +171,21 @@ test("readSession slices active branches, walks abandoned branches by entryId, a
 	const file = path.join(encodeSessionDir(cwd, root), "2026-11-02_sess-1.jsonl");
 	writeJsonl(file, buildBranchedSession(cwd));
 
-	// Active branch read omits dead-end branch and collapses toolResult
+	// Active branch read omits dead-end branch AND omits duplicate toolResult stubs when includeTools:false,
+	// while preserving exact result seq/id pointers on the assistant turn's toolCalls
 	const active = readSession({ path: "current", currentSessionFile: file, fromSeq: 1, toSeq: 20 });
 	assert.equal(active.name, "Argon 10-K diligence");
 	assert.equal(active.compactions.length, 1);
 	assert.equal(active.entries.some((e) => e.id === "u_dead"), false);
-	const trCollapsed = active.entries.find((e) => e.id === "tr1")!;
-	assert.match(trCollapsed.text, /Extract 10-K segment margins/);
-	assert.match(trCollapsed.text, /includeTools:true/);
-	assert.ok((trCollapsed.rawChars ?? 0) > 6000);
+	assert.equal(active.entries.some((e) => e.id === "tr1"), false);
+	const a1 = active.entries.find((e) => e.id === "a1")!;
+	assert.ok(a1.toolCalls?.some((c) => c.includes("Extract 10-K segment margins") && c.includes("[result seq=5 id=tr1]")));
+
+	// Explicitly targeting a toolResult by entryId still resolves even with includeTools:false
+	const trTargeted = readSession({ path: file, entryId: "tr1", before: 0, after: 0 });
+	assert.equal(trTargeted.entries.length, 1);
+	assert.match(trTargeted.entries[0].text, /includeTools:true/);
+	assert.ok((trTargeted.entries[0].rawChars ?? 0) > 6000);
 
 	// Drilling into one toolResult with includeTools + maxToolChars:0 retrieves the full output
 	const trFull = readSession({ path: file, entryId: "tr1", before: 0, after: 0, includeTools: true, maxToolChars: 0 });
@@ -183,6 +196,28 @@ test("readSession slices active branches, walks abandoned branches by entryId, a
 	const deadSlice = readSession({ path: file, entryId: "u_dead", before: 2, after: 2 });
 	assert.deepEqual(deadSlice.entries.map((e) => e.id), ["u1", "a1", "u_dead", "a_dead"]);
 	assert.equal(deadSlice.entries.find((e) => e.id === "u_dead")?.onActiveBranch, false);
+
+	// High limits (> 200) and limit: 0 (uncapped) work cleanly without arbitrary rejection or clamping
+	const highLimit = readSession({ path: file, limit: 300 });
+	const uncapped = readSession({ path: file, limit: 0 });
+	assert.equal(highLimit.entries.length, active.entries.length);
+	assert.equal(uncapped.entries.length, active.entries.length);
+
+	// Explicit closed ranges (fromSeq..toSeq without limit) are not silently truncated at default limit:30
+	const manyFile = path.join(encodeSessionDir(cwd, root), "2026-11-10_many.jsonl");
+	const manyEntries: unknown[] = [{ type: "session", version: 3, id: "many", timestamp: "2026-11-10T00:00:00.000Z", cwd }];
+	for (let i = 1; i <= 45; i++) {
+		manyEntries.push({
+			type: "message",
+			id: `m${i}`,
+			parentId: i === 1 ? null : `m${i - 1}`,
+			timestamp: "2026-11-10T00:00:01.000Z",
+			message: { role: "user", content: `Turn ${i}` },
+		});
+	}
+	writeJsonl(manyFile, manyEntries);
+	assert.equal(readSession({ path: manyFile, fromSeq: 1, toSeq: 50 }).entries.length, 45);
+	assert.equal(readSession({ path: manyFile }).entries.length, 30);
 });
 
 test("summarizeToolArgs prefers tool-descriptions and truncates long raw commands cleanly", () => {
