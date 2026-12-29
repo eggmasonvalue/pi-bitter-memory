@@ -126,8 +126,6 @@ export interface ReadSessionResult {
 
 // ── Path & Discovery Helpers ─────────────────────────────────────────────────────────────────────
 
-const MAX_GREP_LIMIT = 200;
-const MAX_READ_LIMIT = 200;
 const SUMMARY_ARG_MAX_CHARS = 140;
 
 /** Matches Pi's `getDefaultSessionDirPath` encoding under `<agentDir>/sessions/`. */
@@ -319,6 +317,8 @@ interface ToolOutcomeInfo {
 	outcome?: string;
 	rawChars: number;
 	isError: boolean;
+	seq: number;
+	entryId?: string;
 }
 
 function formatToolCallRecord(name: string, args: Record<string, unknown> | undefined, info?: ToolOutcomeInfo): string {
@@ -326,7 +326,10 @@ function formatToolCallRecord(name: string, args: Record<string, unknown> | unde
 	const status = info
 		? [info.outcome, info.rawChars > 0 ? `${info.rawChars} chars` : undefined].filter(Boolean).join(", ")
 		: undefined;
-	return `[${name}]${summary ? ` ${summary}` : ""}${status ? ` → ${status}` : ""}`;
+	const ref = info
+		? ` [result seq=${info.seq}${info.entryId ? ` id=${info.entryId}` : ""}]`
+		: "";
+	return `[${name}]${summary ? ` ${summary}` : ""}${status ? ` → ${status}` : ""}${ref}`;
 }
 
 // ── JSONL Parsing & Tree Resolution ──────────────────────────────────────────────────────────────
@@ -513,6 +516,8 @@ export function parseSessionFile(filePath: string): ParsedSession {
 					outcome,
 					rawChars: resultText.length,
 					isError: Boolean(entry.message.isError),
+					seq,
+					...(entry.id ? { entryId: entry.id } : {}),
 				});
 			}
 		}
@@ -588,6 +593,7 @@ function formatEntryForRead(
 		includeThinking: boolean;
 		maxToolChars: number;
 		maxTextChars: number;
+		targetEntryId?: string;
 	},
 ): ReadEntry | undefined {
 	const { seq, entry } = parsed;
@@ -633,6 +639,11 @@ function formatEntryForRead(
 		}
 
 		if (role === "toolResult") {
+			// When includeTools is false, tool call outcomes & result seq/id pointers already live on the
+			// assistant turn's toolCalls array; omit duplicate stubs unless entryId explicitly targets it.
+			if (!options.includeTools && (!options.targetEntryId || entry.id !== options.targetEntryId)) {
+				return undefined;
+			}
 			const toolName = msg.toolName ?? "tool";
 			const rawText = extractBlocksText(msg.content, false);
 			const rawChars = rawText.length;
@@ -789,7 +800,8 @@ export function inspectSessionMetadata(file: CandidateFile): SessionSummary | un
 }
 
 export function listSessions(options: ListSessionsOptions): ListSessionsResult {
-	const limit = Math.max(1, Math.min(options.limit ?? 20, 200));
+	const rawLimit = options.limit ?? 20;
+	const limit = rawLimit <= 0 ? Number.POSITIVE_INFINITY : rawLimit;
 	const { sessionsDir, files } = discoverSessionFiles({
 		sessionsRoot: options.sessionsRoot,
 		cwd: options.cwd,
@@ -816,8 +828,8 @@ function escapeRegExp(literal: string): string {
 }
 
 function buildSnippet(text: string, matchIndex: number, matchLength: number, maxChars: number): string {
-	const budget = Math.max(40, maxChars);
-	if (text.length <= budget) return text.replace(/\s+/g, " ").trim();
+	if (maxChars <= 0 || text.length <= maxChars) return text.replace(/\s+/g, " ").trim();
+	const budget = maxChars;
 	const half = Math.floor(Math.max(0, budget - matchLength) / 2);
 	const start = Math.max(0, matchIndex - half);
 	const end = Math.min(text.length, start + budget);
@@ -839,8 +851,9 @@ export function grepSessions(options: GrepSessionsOptions): GrepSessionsResult {
 	const includeTools = options.includeTools ?? false;
 	const includeThinking = options.includeThinking ?? false;
 	const branchOnly = options.branchOnly ?? false;
-	const limit = Math.max(1, Math.min(options.limit ?? 30, MAX_GREP_LIMIT));
-	const snippetChars = Math.max(40, options.snippetChars ?? 300);
+	const rawLimit = options.limit ?? 30;
+	const limit = rawLimit <= 0 ? Number.POSITIVE_INFINITY : rawLimit;
+	const snippetChars = options.snippetChars ?? 300;
 
 	let candidatePaths: string[];
 	if (options.path) {
@@ -998,11 +1011,19 @@ export function readSession(options: ReadSessionOptions): ReadSessionResult {
 	const includeThinking = options.includeThinking ?? false;
 	const maxToolChars = options.maxToolChars ?? 4000;
 	const maxTextChars = options.maxTextChars ?? 8000;
-	const limit = Math.max(1, Math.min(options.limit ?? 30, MAX_READ_LIMIT));
+	// Explicit closed ranges (toSeq provided without limit) return the full requested range.
+	const rawLimit = options.limit === undefined && options.toSeq !== undefined ? 0 : (options.limit ?? 30);
+	const limit = rawLimit <= 0 ? Number.POSITIVE_INFINITY : rawLimit;
 	const branchOnly = options.branchOnly ?? true;
 
 	const format = (line: ParsedLine) =>
-		formatEntryForRead(line, session, { includeTools, includeThinking, maxToolChars, maxTextChars });
+		formatEntryForRead(line, session, {
+			includeTools,
+			includeThinking,
+			maxToolChars,
+			maxTextChars,
+			targetEntryId: options.entryId,
+		});
 
 	let entries: ReadEntry[];
 
@@ -1025,9 +1046,10 @@ export function readSession(options: ReadSessionOptions): ReadSessionResult {
 		if (options.fromSeq !== undefined || options.toSeq !== undefined) {
 			const from = options.fromSeq ?? 1;
 			const to = options.toSeq ?? Number.POSITIVE_INFINITY;
-			entries = formatted.filter((e) => e.seq >= from && e.seq <= to).slice(0, limit);
+			const sliced = formatted.filter((e) => e.seq >= from && e.seq <= to);
+			entries = Number.isFinite(limit) ? sliced.slice(0, limit) : sliced;
 		} else {
-			entries = formatted.slice(-limit);
+			entries = Number.isFinite(limit) ? formatted.slice(-limit) : formatted;
 		}
 	}
 
