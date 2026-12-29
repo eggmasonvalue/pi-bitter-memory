@@ -1,0 +1,56 @@
+{
+  "name": "@eggmasonvalue/pi-bitter-memory",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Bitter-lesson-pilled agent memory for Pi: defer compression until query time via compaction transcript pointers and codemode-deferred JSONL foraging.",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "memory",
+    "bitter-lesson",
+    "agent-memory",
+    "transcripts",
+    "jsonl",
+    "codemode",
+    "search"
+  ],
+  "license": "MIT",
+  "author": "eggmasonvalue",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test --experimental-strip-types test/*.test.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eggmasonvalue/pi-bitter-memory.git"
+  },
+  "homepage": "https://github.com/eggmasonvalue/pi-bitter-memory#readme",
+  "bugs": {
+    "url": "https://github.com/eggmasonvalue/pi-bitter-memory/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "pi": {
+    "extensions": [
+      "extensions/bitter-memory/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "files": [
+    "extensions",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ]
+}
