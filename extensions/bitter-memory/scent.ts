@@ -153,11 +153,7 @@ export function buildRecentSessionsSection(options: {
 		]
 			.filter(Boolean)
 			.join(", ");
-		const title = s.name
-			? s.firstPrompt
-				? `${s.name} — ${truncateTitle(s.firstPrompt, 60)}`
-				: s.name
-			: truncateTitle(s.firstPrompt ?? "(untitled)");
+		const title = truncateTitle(s.name ?? s.firstPrompt ?? "(untitled)");
 		return `- ${dates} [${stats}] ${title}`;
 	});
 

@@ -255,10 +255,15 @@ test("buildRecentSessionsSection formats rich metadata, excludes current/empty s
 	const root = makeTempSessions(t);
 	const cwd = path.resolve(root, "proj-a");
 	const priorFile = path.join(encodeSessionDir(cwd, root), "2026-11-02_sess-1.jsonl");
+	const unnamedFile = path.join(encodeSessionDir(cwd, root), "2026-11-01_unnamed.jsonl");
 	const currentFile = path.join(encodeSessionDir(cwd, root), "2026-12-01_current.jsonl");
 	const emptyFile = path.join(encodeSessionDir(cwd, root), "2026-11-20_empty.jsonl");
 
 	writeJsonl(priorFile, buildBranchedSession(cwd));
+	writeJsonl(unnamedFile, [
+		{ type: "session", version: 3, id: "unnamed", timestamp: "2026-11-01T10:00:00.000Z", cwd },
+		{ type: "message", id: "u1", parentId: null, timestamp: "2026-11-01T10:00:01.000Z", message: { role: "user", content: "Fallback first prompt title" } },
+	]);
 	writeJsonl(currentFile, [
 		{ type: "session", version: 3, id: "cur", timestamp: "2026-12-01T10:00:00.000Z", cwd },
 		{ type: "message", id: "u1", parentId: null, timestamp: "2026-12-01T10:00:01.000Z", message: { role: "user", content: "Current session" } },
@@ -278,6 +283,8 @@ test("buildRecentSessionsSection formats rich metadata, excludes current/empty s
 	assert.match(section, /2026-11-02\.\.2026-11-06/);
 	assert.match(section, /3 turns, 1 tool, 1 compaction/);
 	assert.match(section, /Argon 10-K diligence/);
+	assert.doesNotMatch(section, /Analyze Argon gross margin normalization/);
+	assert.match(section, /Fallback first prompt title/);
 	assert.doesNotMatch(section, /Current session/);
 	assert.equal(
 		buildRecentSessionsSection({ sessionsDir: listed.sessionsDir, sessions: listed.sessions, currentSessionFile: currentFile, maxSessions: 0 }),

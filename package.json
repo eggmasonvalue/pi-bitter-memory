@@ -1,6 +1,6 @@
 {
   "name": "@eggmasonvalue/pi-bitter-memory",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Bitter-lesson-pilled agent memory for Pi: defer compression until query time via compaction transcript pointers and codemode-deferred JSONL foraging.",
   "keywords": [

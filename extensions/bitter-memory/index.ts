@@ -292,7 +292,7 @@ export default function bitterMemoryExtension(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "sessions_grep",
 		label: "Sessions Grep",
-		description: "Search Pi session transcripts cleanly (excludes giant toolResult/system blobs by default) and return ranked snippets with entryId and 1-based JSONL line numbers (seq).",
+		description: "Search Pi session transcripts cleanly (excludes giant toolResult/system blobs by default) and return matching snippets (newest sessions first) with entryId and 1-based JSONL line numbers (seq).",
 		exposure: "deferred",
 		namespace: SESSIONS_NAMESPACE,
 		annotations: READ_ONLY_ANNOTATIONS,

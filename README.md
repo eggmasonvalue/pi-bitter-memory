@@ -50,22 +50,29 @@ pi install npm:@eggmasonvalue/pi-bitter-memory
 pi -e git:github.com/eggmasonvalue/pi-bitter-memory
 ```
 
-### Recommended companion: `tool-descriptions`
-Agents often write long `bash` commands and `codemode` scripts. `pi-bitter-memory` stays purely read-only and never overrides built-in tools, but it gives **first-class priority** to `args.description` and `details.outcome` when summarizing tool calls in `sessions_grep` and `session_read`.
+### Recommended companions for higher scent
+`pi-bitter-memory` stays purely read-only (zero LLM calls, zero tool overrides), and gets even sharper when paired with two optional companions:
 
-If you want much higher information scent in future transcripts, install `tool-descriptions.ts` from [`pi-setup`](https://github.com/eggmasonvalue/pi-setup) selectively in `~/.pi/agent/settings.json`:
+1. **Session naming (cross-session L1 scent):** `<recent_sessions>` and `sessions_list` prioritize `session_info.name` (latest name wins) and only fall back to `firstPrompt` when a session is unnamed. Sessions that start with `"hi"` or pivot topics mid-way have weak `firstPrompt` scent—using `/name` or an auto-naming extension backed by a cheap/local LLM via `pi.setSessionName()` makes L1 session discovery dramatically better.
+2. **`tool-descriptions` (intra-session tool scent):** Agents often write long `bash` commands and `codemode` scripts. `pi-bitter-memory` gives **first-class priority** to `args.description` and `details.outcome` when summarizing tool calls in `sessions_grep` and `session_read`.
+
+Both [`tool-descriptions.ts`](https://github.com/eggmasonvalue/pi-setup/blob/main/extensions/tool-descriptions.ts) and [`session-namer.ts`](https://github.com/eggmasonvalue/pi-setup/blob/main/extensions/session-namer.ts) can be installed selectively from [`pi-setup`](https://github.com/eggmasonvalue/pi-setup) in `~/.pi/agent/settings.json`:
 
 ```json
 {
   "packages": [
     {
       "source": "git:github.com/eggmasonvalue/pi-setup",
-      "extensions": ["+extensions/tool-descriptions.ts"],
+      "extensions": ["+extensions/tool-descriptions.ts", "+extensions/session-namer.ts"],
       "skills": [],
       "prompts": [],
       "themes": []
     }
-  ]
+  ],
+  "sessionNamer": {
+    "model": "github-copilot/gpt-6-luna",
+    "thinking": "low"
+  }
 }
 ```
 
