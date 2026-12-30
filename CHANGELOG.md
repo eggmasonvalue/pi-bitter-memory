@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2] - 2026-12-31
+
+### Changed
+
+- `<recent_sessions>` now renders just `session_info.name` when a session is named (falling back to `firstPrompt` only when unnamed), eliminating redundant `Name — hi` suffixes and saving system-prompt tokens.
+- Clarified `sessions_grep` tool description from "ranked snippets" to "matching snippets (newest sessions first)" to match actual ordering.
+- Updated `README.md` companion recommendations to cover both cross-session L1 scent (session naming via `/name` or `session-namer.ts`) and intra-session tool scent (`tool-descriptions.ts`).
+
 ## [0.1.1] - 2026-12-29
 
 ### Fixed
